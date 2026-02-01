@@ -1,0 +1,86 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: leviathan-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes --maxmemory 4gb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+
+  ollama-mistral:
+    image: ollama/ollama:latest
+    container_name: leviathan-ollama-1
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-1-data:/root/.ollama
+    restart: unless-stopped
+
+  ollama-mixtral:
+    image: ollama/ollama:latest
+    container_name: leviathan-ollama-2
+    ports:
+      - "11435:11434"
+    volumes:
+      - ollama-2-data:/root/.ollama
+    restart: unless-stopped
+
+  ollama-deepseek:
+    image: ollama/ollama:latest
+    container_name: leviathan-ollama-3
+    ports:
+      - "11436:11434"
+    volumes:
+      - ollama-3-data:/root/.ollama
+    restart: unless-stopped
+
+  leviathan:
+    build: .
+    container_name: leviathan-app
+    depends_on:
+      - redis
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./app/data:/app/data
+      - ./logs:/app/logs
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - OLLAMA_PORT_1=11434
+      - OLLAMA_PORT_2=11435
+      - OLLAMA_PORT_3=11436
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: leviathan-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: leviathan-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  ollama-1-data:
+  ollama-2-data:
+  ollama-3-data:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  default:
+    name: leviathan-network

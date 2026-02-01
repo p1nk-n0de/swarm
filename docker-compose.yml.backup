@@ -1,0 +1,143 @@
+version: '3.8'
+
+services:
+  # Redis for message queues
+  redis:
+    image: redis:7-alpine
+    container_name: leviathan-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-/data
+    command: redis-server --appendonly yes --maxmemory 4gb --maxmemory-policy allkeys-lru
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Ollama instance 1 (Mistral 7B - Stage 1)
+  ollama-mistral:
+    image: ollama/ollama:latest
+    container_name: leviathan-ollama-1
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-1-/root/.ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+
+  # Ollama instance 2 (Mixtral 8x7B - Stage 2)
+  ollama-mixtral:
+    image: ollama/ollama:latest
+    container_name: leviathan-ollama-2
+    ports:
+      - "11435:11434"
+    volumes:
+      - ollama-2-/root/.ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 16G
+
+  # Ollama instance 3 (DeepSeek-R1 14B - Stage 3)
+  ollama-deepseek:
+    image: ollama/ollama:latest
+    container_name: leviathan-ollama-3
+    ports:
+      - "11436:11434"
+    volumes:
+      - ollama-3-/root/.ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 12G
+
+  # Main Leviathan application
+  leviathan:
+    build: .
+    container_name: leviathan-app
+    depends_on:
+      - redis
+      - ollama-mistral
+      - ollama-mixtral
+      - ollama-deepseek
+    ports:
+      - "8000:8000"
+    volumes:
+      - .//app/data
+      - ./logs:/app/logs
+    environment:
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - OLLAMA_PORT_1=11434
+      - OLLAMA_PORT_2=11435
+      - OLLAMA_PORT_3=11436
+      - GITLAB_TOKEN=${GITLAB_TOKEN:-}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - ETHERSCAN_API_KEY=${ETHERSCAN_API_KEY:-}
+      - ETHEREUM_RPC=${ETHEREUM_RPC:-https://eth.llamarpc.com}
+      - TARGET_CPU=85.0
+      - AGENT_COUNT=20
+      - HEADLESS=true
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Prometheus for metrics
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: leviathan-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    restart: unless-stopped
+
+  # Grafana for visualization
+  grafana:
+    image: grafana/grafana:latest
+    container_name: leviathan-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=leviathan
+      - GF_USERS_ALLOW_SIGN_UP=false
+    restart: unless-stopped
+
+volumes:
+  redis-
+  ollama-1-
+  ollama-2-
+  ollama-3-
+  prometheus-
+  grafana-
+
+networks:
+  default:
+    name: leviathan-network
